@@ -23,8 +23,9 @@ input{border:1px solid #a2b39e;color:inherit;background:white}button{margin-top:
 <script>
 (() => {
   'use strict';
-  const release = 'c457a0393206ba95';
-  const salt = Uint8Array.from(atob('cdHVmEhLmw7TR8+csogihg=='), c => c.charCodeAt(0));
+  const release = '886449668ed2efd5';
+  const instructorKey = 'X0tO3UMU4jR4hPP2nNAJXPvcGFNb2C6HudnrUC2AUSqW+iqP5Ert7jFTTWVloDnQcK8qqK2fPuS0LzyW';
+  const salt = Uint8Array.from(atob('KdJ7js3qXE4RbLhpl5fKig=='), c => c.charCodeAt(0));
   const encoder = new TextEncoder();
   const gate = document.getElementById('gate');
   const input = document.getElementById('passcode');
@@ -191,8 +192,18 @@ function createSlideLink(loadSlides) {
     input.value = '';
     try {
       mapPacket ||= download('map').catch(error => { mapPacket = null; throw error; });
-      const [key, packet] = await Promise.all([unlockKey(password), mapPacket]);
-      const compressed = await decrypt(key, 'map', packet);
+      const [candidate, packet] = await Promise.all([unlockKey(password), mapPacket]);
+      let key=candidate, compressed, instructor=false;
+      try {
+        compressed=await decrypt(key,'map',packet);
+      } catch(error) {
+        if(error.name!=='OperationError')throw error;
+        const raw=await decrypt(candidate,'instructor',Uint8Array.from(atob(instructorKey),c=>c.charCodeAt(0)));
+        key=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
+        new Uint8Array(raw).fill(0);
+        compressed=await decrypt(key,'map',packet);
+        instructor=true;
+      }
       const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'));
       const html = await new Response(stream).text();
       const viewer = createSlideLink(async () => {
@@ -204,6 +215,7 @@ function createSlideLink(loadSlides) {
       document.write(html.replaceAll('__PF_ATLAS_SLIDES_BLOB__', viewer));
       document.close();
       loadQuestionFigures(key);
+      if(instructor)await window.openInstructorSession(password);
     } catch (error) {
       status.textContent = error.name === 'OperationError' ? 'The passcode did not unlock this course. Try again.'
         : 'The course map could not be opened. Try again or reload the page.';
